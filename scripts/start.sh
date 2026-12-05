@@ -9,7 +9,7 @@ CORE="$TMPDIR/CrashCore"
 FIREWALL="$CRASHDIR/firewall.sh"
 
 [ -r "$CFG_PATH" ] && . "$CFG_PATH"
-mkdir -p "$TMPDIR"
+mkdir -p "$TMPDIR" || exit 1
 
 log() { printf '%s\n' "$*"; }
 
@@ -21,7 +21,7 @@ find_core() {
 	if [ -s "$CRASHDIR/CrashCore.tar.gz" ]; then
 		mkdir -p "$TMPDIR/core_extract" || return 1
 		tar -zxf "$CRASHDIR/CrashCore.tar.gz" -C "$TMPDIR/core_extract" >/dev/null 2>&1 || return 1
-		found=$(find "$TMPDIR/core_extract" -type f 2>/dev/null | grep -E '/(mihomo|CrashCore|clash)$' | head -n 1)
+		found=$(find "$TMPDIR/core_extract" -type f 2>/dev/null | grep -E '/(mihomo|CrashCore)$' | head -n 1)
 		[ -n "$found" ] || return 1
 		cp "$found" "$CORE" && chmod 755 "$CORE" && return 0
 	fi
@@ -36,11 +36,19 @@ check_config() {
 }
 
 firewall() {
-	[ -r "$FIREWALL" ] || { log "Firewall helper missing: $FIREWALL" >&2; return 1; }
+	[ -f "$FIREWALL" ] || { log "Firewall helper not installed: $FIREWALL" >&2; return 1; }
 	sh "$FIREWALL" "$1"
 }
 
 is_running() { pidof mihomo >/dev/null 2>&1 || pidof CrashCore >/dev/null 2>&1; }
+
+managed_pid_is_running() {
+	managed_pid=$1
+	case " $((0)) $(pidof mihomo 2>/dev/null) $(pidof CrashCore 2>/dev/null) " in
+		*" $managed_pid "*) return 0 ;;
+		*) return 1 ;;
+	esac
+}
 
 validate() {
 	check_config && find_core || return 1
@@ -79,7 +87,7 @@ stop_service() {
 	if [ -s "$TMPDIR/mihomo.pid" ]; then
 		pid=$(cat "$TMPDIR/mihomo.pid")
 		case "$pid" in *[!0-9]*|'') pid= ;; esac
-		if [ -n "$pid" ]; then
+		if [ -n "$pid" ] && managed_pid_is_running "$pid"; then
 			kill "$pid" 2>/dev/null || true
 			i=0
 			while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 5 ]; do sleep 1; i=$((i + 1)); done
@@ -98,6 +106,7 @@ stop) stop_service ;;
 restart) stop_service && start_service ;;
 run) run_foreground ;;
 status) status_service ;;
+validate) validate ;;
 start_firewall) firewall start ;;
 stop_firewall) firewall stop ;;
 debug)
@@ -105,7 +114,7 @@ debug)
 	exec "$CORE" -d "$CRASHDIR" -f "$CONFIG_PATH"
 	;;
 -h|--help|help)
-	printf '%s\n' 'Usage: start.sh {start|stop|restart|run|status|debug|start_firewall|stop_firewall}'
+	printf '%s\n' 'Usage: start.sh {start|stop|restart|run|status|validate|debug|start_firewall|stop_firewall}'
 	;;
 *) log "Unknown runtime command: ${1:-}" >&2; exit 2 ;;
 esac

@@ -1,20 +1,9 @@
 #!/bin/sh
 
 CRASHDIR=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd) || exit 1
-CFG_PATH="$CRASHDIR/configs/ShellCrash.cfg"
 CONFIG_PATH="$CRASHDIR/yamls/config.yaml"
 TMPDIR=${TMPDIR:-/tmp/ShellCrash}
 mkdir -p "$TMPDIR" "$CRASHDIR/yamls" "$CRASHDIR/configs"
-[ -r "$CFG_PATH" ] && . "$CFG_PATH" >/dev/null 2>&1
-
-setconfig() {
-	key=$1 value=$2 file=${3:-$CFG_PATH}
-	if grep -q "^$key=" "$file" 2>/dev/null; then
-		sed -i "s#^$key=.*#$key=$value#g" "$file"
-	else
-		printf '%s=%s\n' "$key" "$value" >> "$file"
-	fi
-}
 
 normal_status() { "$CRASHDIR/start.sh" status; }
 
@@ -30,7 +19,7 @@ normal_menu() {
 	2) "$CRASHDIR/start.sh" stop ;;
 	3) "$CRASHDIR/start.sh" restart ;;
 	4) [ -f "$TMPDIR/Mihomo.log" ] && cat "$TMPDIR/Mihomo.log" || echo '暂无运行日志' ;;
-	5) "$CRASHDIR/start.sh" debug --test ;;
+	5) "$CRASHDIR/start.sh" validate ;;
 	0) return 0 ;;
 	*) echo '请输入正确的数字' ;;
 	esac
@@ -44,8 +33,9 @@ if [ -n "$1" ]; then
 	restart) exec "$CRASHDIR/start.sh" restart ;;
 	status) exec "$CRASHDIR/start.sh" status ;;
 	validate) exec "$CRASHDIR/start.sh" validate ;;
+	debug) exec "$CRASHDIR/start.sh" debug ;;
 	-h|--help)
-		printf '%s\n' 'crash {start|stop|restart|status|validate}'
+		printf '%s\n' 'crash {start|stop|restart|status|validate|debug}'
 		;;
 	*) printf '未知命令：%s\n' "$1" >&2; exit 2 ;;
 	esac
