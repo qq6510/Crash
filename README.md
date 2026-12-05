@@ -1,21 +1,32 @@
-<h1 align="center">
-  <br>ShellCrash<br>
-</h1>
+# ShellCrash Mihomo-only
 
+This branch contains a reduced ShellCrash runtime that uses Mihomo and a user-managed YAML configuration only.
 
-  <p align="center">
+## Requirements
 
-</p>
+- A Linux, OpenWrt, or compatible shell environment
+- Mihomo, or `CrashCore`/`CrashCore.tar.gz`
+- Root access for transparent proxy firewall setup
 
-[中文](README_CN.md) | English
+## Configuration
 
-## Function introduction: 
+Place the Mihomo configuration at:
 
-~Convenient use in Shell environment through management script [Crash](https://github.com/Dreamacro/Crash)<br>~Support management of [Crash functions](https://lancellc.gitbook.io/Crash)<br>~Support online import [Crash](https://github.com/Dreamacro/Crash) supports sharing, subscription and configuration links<br>~Support configuration timing tasks, support configuration file timing updates<br>~Support online installation and Use local web panel to manage built-in rules<br>~Support routing mode, native mode and other mode switching<br>~Support online update<br>
+```text
+yamls/config.yaml
+```
 
-## Equipment support:
+The file is passed to Mihomo without subscription conversion or script-side rewriting.
 
-~Support various router devices based on OpenWrt or secondary custom development using OpenWrt<br>~Support various devices running standard Linux systems (such as Debian/CenOS/Armbian, etc.)<br>~Compatible with Padavan firmware (conservative mode), Pandora firmware<br>~Compatible with various types of devices customized and developed using the Linux kernel<br>——————————<br>~For more device support, please submit an issue or go to the TG group for feedback (the device name and the device core information returned by running uname -a must be provided)<br>
+## Commands
 
+```text
+crash start
+crash stop
+crash restart
+crash status
+crash validate
+crash debug
+```
 
-
+Legacy subscription import, bundled rule sets, Geo database downloads, and Clash/Sing-box core switching are not part of this edition.
