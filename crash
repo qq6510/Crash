@@ -1,90 +1,28 @@
 #!/bin/sh
 # ShellCrash Mihomo-only entry point
 
-CRASHDIR=$(
-	cd "$(dirname "$0")" || exit 1
-	pwd
-)
-
-CFG_PATH="$CRASHDIR/configs/ShellCrash.cfg"
+CRASHDIR=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd) || exit 1
 CONFIG_PATH="$CRASHDIR/yamls/config.yaml"
-TMPDIR="${TMPDIR:-/tmp/ShellCrash}"
-mkdir -p "$TMPDIR"
 
 usage() {
 	cat <<EOF
 Usage: crash [command]
 
 Commands:
-  start       Start Mihomo and transparent proxy rules
-  stop        Stop Mihomo and remove transparent proxy rules
+  start       Start Mihomo
+  stop        Stop Mihomo
   restart     Restart Mihomo
   status      Show current status
-  debug       Run Mihomo in foreground for validation
+  validate    Validate the YAML configuration
+  debug       Run Mihomo in foreground
   -h          Show this help
 EOF
 }
 
-load_config() {
-	[ -f "$CFG_PATH" ] && . "$CFG_PATH"
-	: "${CONFIG_PATH:= $CRASHDIR/yamls/config.yaml}"
-}
-
-check_config() {
-	if [ ! -s "$CONFIG_PATH" ]; then
-		echo "Mihomo configuration not found: $CONFIG_PATH" >&2
-		return 1
-	fi
-}
-
-start_service() {
-	check_config || return 1
-	exec "$CRASHDIR/start.sh" start
-}
-
-stop_service() {
-	exec "$CRASHDIR/start.sh" stop
-}
-
-restart_service() {
-	"$CRASHDIR/start.sh" stop >/dev/null 2>&1 || true
-	exec "$CRASHDIR/start.sh" start
-}
-
-status_service() {
-	if command -v pidof >/dev/null 2>&1 && pidof mihomo >/dev/null 2>&1; then
-		echo "Mihomo is running"
-	elif command -v pidof >/dev/null 2>&1 && pidof CrashCore >/dev/null 2>&1; then
-		echo "Mihomo is running"
-	else
-		echo "Mihomo is stopped"
-	fi
-}
-
-load_config
-
 case "${1:-}" in
-start)
-	start_service
+start|stop|restart|status|validate|debug)
+	exec "$CRASHDIR/start.sh" "$1"
 	;;
-stop)
-	stop_service
-	;;
-restart)
-	restart_service
-	;;
-status)
-	status_service
-	;;
-debug)
-	check_config || exit 1
-	exec "$CRASHDIR/start.sh" debug info
-	;;
--h|--help|help)
-	usage
-	;;
-*)
-	usage
-	exit 0
-	;;
+-h|--help|help|'') usage ;;
+*) usage >&2; exit 2 ;;
 esac
