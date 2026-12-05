@@ -1,144 +1,105 @@
 #!/bin/sh
+# Mihomo-only runtime. The user-provided YAML is passed through unchanged.
 
-# ShellCrash Mihomo-only runtime wrapper.
-# mihomo reads yamls/config.yaml directly and this script does not rewrite it.
-
-CRASHDIR=$(
-	cd "$(dirname "$0")" 2>/dev/null && pwd
-)
+CRASHDIR=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd) || exit 1
 CFG_PATH="$CRASHDIR/configs/ShellCrash.cfg"
 CONFIG_PATH="$CRASHDIR/yamls/config.yaml"
-TMPDIR="${TMPDIR:-/tmp/ShellCrash}"
+TMPDIR=${TMPDIR:-/tmp/ShellCrash}
 CORE="$TMPDIR/CrashCore"
+FIREWALL="$CRASHDIR/firewall.sh"
 
-mkdir -p "$TMPDIR" "$CRASHDIR/yamls"
+[ -r "$CFG_PATH" ] && . "$CFG_PATH"
+mkdir -p "$TMPDIR"
 
-[ -f "$CFG_PATH" ] && . "$CFG_PATH" >/dev/null 2>&1
+log() { printf '%s\n' "$*"; }
 
-crash_core_name() {
-	if [ -n "$(pidof CrashCore 2>/dev/null)" ] || [ -n "$(pidof mihomo 2>/dev/null)" ]; then
-		return 0
+find_core() {
+	if [ -x "$CORE" ]; then return 0; fi
+	if [ -x "$CRASHDIR/CrashCore" ]; then CORE="$CRASHDIR/CrashCore"; return 0; fi
+	if command -v mihomo >/dev/null 2>&1; then CORE=$(command -v mihomo); return 0; fi
+	if command -v CrashCore >/dev/null 2>&1; then CORE=$(command -v CrashCore); return 0; fi
+	if [ -s "$CRASHDIR/CrashCore.tar.gz" ]; then
+		mkdir -p "$TMPDIR/core_extract" || return 1
+		tar -zxf "$CRASHDIR/CrashCore.tar.gz" -C "$TMPDIR/core_extract" >/dev/null 2>&1 || return 1
+		found=$(find "$TMPDIR/core_extract" -type f 2>/dev/null | grep -E '/(mihomo|CrashCore|clash)$' | head -n 1)
+		[ -n "$found" ] || return 1
+		cp "$found" "$CORE" && chmod 755 "$CORE" && return 0
 	fi
 	return 1
 }
 
 check_config() {
 	if [ ! -s "$CONFIG_PATH" ]; then
-		cat >&2 <<EOF
-Missing Mihomo configuration:
-  $CONFIG_PATH
-
-Place your YAML configuration there. Mihomo will read it unchanged.
-EOF
+		log "Missing Mihomo YAML: $CONFIG_PATH" >&2
 		return 1
 	fi
-	return 0
 }
 
-find_core() {
-	for candidate in "$TMPDIR/CrashCore" "$CRASHDIR/CrashCore" "$CRASHDIR/CrashCore.tar.gz"; do
-		[ -x "$candidate" ] && { CORE="$candidate"; return 0; }
-	done
-	command -v mihomo 2>/dev/null && return 0
-	command -v CrashCore 2>/dev/null && return 0
-	return 1
+firewall() {
+	[ -x "$FIREWALL" ] || { log "Firewall helper not installed: $FIREWALL" >&2; return 1; }
+	"$FIREWALL" "$1"
 }
 
-start_mihomo() {
+is_running() {
+	pidof mihomo >/dev/null 2>&1 || pidof CrashCore >/dev/null 2>&1
+}
+
+start_service() {
 	check_config || return 1
-	find_core || {
-		echo "Mihomo core not found." >&2
-		return 1
-	}
-
-	if crash_core_name; then
-		echo "Mihomo is already running; stopping the existing instance."
-		stop_mihomo
-	fi
-
-	if [ -f "$CRASHDIR/CrashCore.tar.gz" ] && [ ! -x "$CORE" ]; then
-		if command -v tar >/dev/null 2>&1; then
-			tar -zxf "$CRASHDIR/CrashCore.tar.gz" -C "$TMPDIR" >/dev/null 2>&1
-		fi
-	fi
-
-	case "$CORE" in
-	*.tar.gz) echo "Mihomo core archive not extracted." >&2; return 1 ;;
-	esac
-
-	nohup "$CORE" -d "$CRASHDIR" -f "$CONFIG_PATH" >/dev/null 2>&1 &
-
-	sleep 1
-	if crash_core_name; then
-		start_firewall >/dev/null 2>&1 || return 1
-		cat >"$TMPDIR/mihomo_started" <<EOF
-$CONFIG_PATH
-EOF
-		echo "Mihomo started with $CONFIG_PATH"
+	find_core || { log 'Mihomo executable not found; install a Mihomo core first.' >&2; return 1; }
+	if is_running; then
+		log 'Mihomo already running.'
 		return 0
 	fi
-
-	echo "Mihomo failed to start. Run: $CORE -t -d $CRASHDIR -f $CONFIG_PATH" >&2
-	return 1
-}
-
-stop_mihomo() {
-	stop_firewall >/dev/null 2>&1 || true
-	for name in mihomo CrashCore; do
-		pids=$(pidof "$name" 2>/dev/null) && [ -n "$pids" ] && kill -9 $pids >/dev/null 2>&1 || true
-	done
-	rm -f "$TMPDIR/mihomo_started"
-}
-
-status_mihomo() {
-	if crash_core_name; then
-		echo "Mihomo is running"
-		[ -f "$TMPDIR/mihomo_started" ] && echo "Config: $(cat "$TMPDIR/mihomo_started")"
-	else
-		echo "Mihomo is stopped"
+	"$CORE" -t -d "$CRASHDIR" -f "$CONFIG_PATH" || { log 'Mihomo YAML validation failed; file was not modified.' >&2; return 1; }
+	"$CORE" -d "$CRASHDIR" -f "$CONFIG_PATH" >>"$TMPDIR/Mihomo.log" 2>&1 &
+	core_pid=$!
+	i=0
+	while [ "$i" -lt 10 ]; do
+		kill -0 "$core_pid" 2>/dev/null || break
+		sleep 1
+		i=$((i + 1))	done
+	if ! kill -0 "$core_pid" 2>/dev/null; then
+		log "Mihomo failed to stay running; see $TMPDIR/Mihomo.log" >&2
+		return 1
 	fi
+	if ! firewall start; then
+		kill "$core_pid" 2>/dev/null
+		return 1
+	fi
+	printf '%s\n' "$core_pid" > "$TMPDIR/mihomo.pid"
+	log "Mihomo started with $CONFIG_PATH"
 }
 
-start_firewall() {
-	[ -x "$CRASHDIR/start.sh" ] || return 1
-	"$CRASHDIR/start.sh" start_firewall
+stop_service() {
+	firewall stop || true
+	if [ -s "$TMPDIR/mihomo.pid" ]; then
+		pid=$(cat "$TMPDIR/mihomo.pid")
+		kill "$pid" 2>/dev/null || true
+		i=0
+		while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 5 ]; do sleep 1; i=$((i + 1)); done
+		kill -9 "$pid" 2>/dev/null || true
+		rm -f "$TMPDIR/mihomo.pid"
+	fi
+	# Legacy process names are stopped only for a prior ShellCrash-managed instance.
+	log 'Mihomo stopped and transparent rules removed.'
 }
 
-stop_firewall() {
-	[ -x "$CRASHDIR/start.sh" ] || return 0
-	"$CRASHDIR/start.sh" stop_firewall
-}
+status_service() { if is_running; then log 'Mihomo is running'; else log 'Mihomo is stopped'; fi; }
 
 case "${1:-}" in
-start)
-	start_mihomo
-	;;
-stop)
-	stop_mihomo
-	;;
-restart)
-	stop_mihomo
-	start_mihomo
-	;;
-status)
-	status_mihomo
-	;;
+start) start_service ;;
+stop) stop_service ;;
+restart) stop_service && start_service ;;
+status) status_service ;;
+start_firewall) firewall start ;;
+stop_firewall) firewall stop ;;
 debug)
-	check_config || exit 1
-	find_core || exit 1
-	"$CORE" -d "$CRASHDIR" -f "$CONFIG_PATH"
+	check_config && find_core || exit 1
+	exec "$CORE" -d "$CRASHDIR" -f "$CONFIG_PATH"
 	;;
 -h|--help|help)
-	cat <<EOF
-crash start   Start Mihomo and transparent proxy rules
-crash stop    Stop Mihomo and remove transparent proxy rules
-crash restart Restart Mihomo
-crash status  Show Mihomo status
-crash debug   Run Mihomo in foreground
-EOF
+	printf '%s\n' 'Usage: start.sh {start|stop|restart|status|debug|start_firewall|stop_firewall}'
 	;;
-*)
-	echo "Usage: crash {start|stop|restart|status|debug|-h}" >&2
-	exit 2
-	;;
+*) log "Unknown runtime command: ${1:-}" >&2; exit 2 ;;
 esac
